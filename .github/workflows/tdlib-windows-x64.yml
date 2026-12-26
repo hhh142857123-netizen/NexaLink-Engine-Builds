@@ -1,0 +1,332 @@
+
+name: NexaLink TDLib Windows x64
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexalink-tdlib-windows-x64
+  cancel-in-progress: false
+
+env:
+  TD_VERSION: "1.8.72"
+  TD_COMMIT: "54c71aa51458b0e4ab6cab2fda1fb61a35ccf607"
+  TD_SOURCE_SHA256: "959972AB8D266E38BD466AD2A9077569B7517BC6BA1AAF3DC09B2EE4370B4958"
+  VCPKG_VERSION: "2025.04.09"
+  VCPKG_DEFAULT_BINARY_CACHE: ""
+  VCPKG_BINARY_SOURCES: "clear"
+
+jobs:
+  build:
+    name: Build TDLib Windows x64
+    runs-on: windows-2022
+    timeout-minutes: 180
+
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Prepare isolated workspace
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $root = Join-Path $env:RUNNER_TEMP "NexaLinkEngine"
+
+          New-Item -ItemType Directory -Path $root -Force | Out-Null
+
+          "ENGINE_ROOT=$root" >> $env:GITHUB_ENV
+
+          Write-Host "TDLib version: $env:TD_VERSION"
+          Write-Host "TDLib commit: $env:TD_COMMIT"
+          Write-Host "Production upgrade: DISABLED"
+
+      - name: Download and verify official TDLib source
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $zip = Join-Path $env:ENGINE_ROOT "tdlib-source.zip"
+
+          $url = "https://codeload.github.com/tdlib/td/zip/$env:TD_COMMIT"
+
+          Invoke-WebRequest -Uri $url -OutFile $zip
+
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
+
+          if ($hash -ne $env:TD_SOURCE_SHA256) {
+            throw "Official source archive hash mismatch"
+          }
+
+          Expand-Archive -LiteralPath $zip `
+            -DestinationPath $env:ENGINE_ROOT
+
+          $source = Join-Path $env:ENGINE_ROOT "td-$env:TD_COMMIT"
+
+          if (!(Test-Path "$source\CMakeLists.txt")) {
+            throw "TDLib source metadata missing"
+          }
+
+          $cmake = Get-Content "$source\CMakeLists.txt" -Raw
+
+          $pattern = '(?is)\bproject\s*\(\s*TDLib\s+VERSION\s+(\d+\.\d+\.\d+)'
+
+          $match = [regex]::Match($cmake,$pattern)
+
+          if (!$match.Success -or
+              $match.Groups[1].Value -ne $env:TD_VERSION) {
+            throw "TDLib source version mismatch"
+          }
+
+          "TD_SOURCE=$source" >> $env:GITHUB_ENV
+
+          Write-Host "[PASS] Official source SHA256 verified"
+          Write-Host "[PASS] Official source version verified"
+
+      - name: Prepare pinned dependency manager
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $vcpkg = Join-Path $env:ENGINE_ROOT "vcpkg"
+
+          git clone --depth 1 `
+            --branch $env:VCPKG_VERSION `
+            https://github.com/microsoft/vcpkg.git `
+            $vcpkg
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Vcpkg source acquisition failed"
+          }
+
+          $commit = git -C $vcpkg rev-parse HEAD
+
+          if ($LASTEXITCODE -ne 0 -or
+              $commit -notmatch '^[a-f0-9]{40}$') {
+            throw "Vcpkg commit resolution failed"
+          }
+
+          "VCPKG_ROOT=$vcpkg" >> $env:GITHUB_ENV
+          "VCPKG_COMMIT=$commit" >> $env:GITHUB_ENV
+
+          & "$vcpkg\bootstrap-vcpkg.bat" -disableMetrics
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Vcpkg bootstrap failed"
+          }
+
+          Write-Host "[PASS] Vcpkg version selected"
+          Write-Host "Vcpkg commit: $commit"
+
+      - name: Build native dependencies
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          & "$env:VCPKG_ROOT\vcpkg.exe" install `
+            openssl:x64-windows `
+            zlib:x64-windows `
+            gperf:x64-windows
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Native dependency build failed"
+          }
+
+          $installed = Join-Path $env:VCPKG_ROOT "installed\x64-windows"
+
+          $gperf = Get-ChildItem `
+            -Path "$installed\tools" `
+            -Filter "gperf.exe" `
+            -File -Recurse |
+            Select-Object -First 1
+
+          if (!$gperf) {
+            throw "Gperf executable missing"
+          }
+
+          $gperf.DirectoryName >> $env:GITHUB_PATH
+
+          "VCPKG_INSTALLED=$installed" >> $env:GITHUB_ENV
+          "GPERF_EXE=$($gperf.FullName)" >> $env:GITHUB_ENV
+
+          & "$env:VCPKG_ROOT\vcpkg.exe" list
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Dependency inventory failed"
+          }
+
+          Write-Host "[PASS] Native dependencies prepared"
+
+      - name: Configure TDLib Windows x64
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $build = Join-Path $env:ENGINE_ROOT "build"
+
+          cmake `
+            -S "$env:TD_SOURCE" `
+            -B "$build" `
+            -G "Visual Studio 17 2022" `
+            -A x64 `
+            "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" `
+            "-DVCPKG_TARGET_TRIPLET=x64-windows" `
+            "-DOPENSSL_ROOT_DIR=$env:VCPKG_INSTALLED" `
+            "-DGPERF_EXECUTABLE=$env:GPERF_EXE"
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "TDLib CMake configuration failed"
+          }
+
+          "TD_BUILD=$build" >> $env:GITHUB_ENV
+
+          Write-Host "[PASS] Windows x64 configuration completed"
+
+      - name: Compile TDLib release engine
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          cmake --build "$env:TD_BUILD" `
+            --config Release `
+            --target tdjson `
+            --parallel 2
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "TDLib native compilation failed"
+          }
+
+          Write-Host "[PASS] TDLib native compilation completed"
+
+      - name: Collect candidate engine and evidence
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $package = Join-Path $env:ENGINE_ROOT "CandidatePackage"
+          $native = Join-Path $package "Native"
+          $evidence = Join-Path $package "Evidence"
+          $licenses = Join-Path $package "Licenses"
+
+          foreach ($path in @($package,$native,$evidence,$licenses)) {
+            New-Item -ItemType Directory -Path $path -Force | Out-Null
+          }
+
+          $dlls = @(
+            Get-ChildItem "$env:TD_BUILD" `
+              -Filter "tdjson.dll" `
+              -File -Recurse |
+              Where-Object {
+                $_.FullName -match '[\\/]Release[\\/]'
+              }
+          )
+
+          if ($dlls.Count -ne 1) {
+            throw "Expected exactly one Release tdjson.dll"
+          }
+
+          Copy-Item $dlls[0].FullName "$native\tdjson.dll"
+
+          $dependencies = @(
+            Get-ChildItem "$env:VCPKG_INSTALLED\bin" `
+              -Filter "*.dll" -File
+          )
+
+          if ($dependencies.Count -eq 0) {
+            throw "Native runtime dependencies missing"
+          }
+
+          foreach ($dll in $dependencies) {
+            Copy-Item $dll.FullName $native
+          }
+
+          $license = Join-Path $env:TD_SOURCE "LICENSE_1_0.txt"
+
+          if (!(Test-Path $license)) {
+            throw "TDLib upstream license missing"
+          }
+
+          Copy-Item $license "$licenses\TDLib-LICENSE.txt"
+
+          foreach ($port in @("openssl","zlib")) {
+            $copyright = Join-Path `
+              $env:VCPKG_INSTALLED "share\$port\copyright"
+
+            if (!(Test-Path $copyright)) {
+              throw "Dependency license missing: $port"
+            }
+
+            Copy-Item $copyright "$licenses\$port-LICENSE.txt"
+          }
+
+          & "$env:VCPKG_ROOT\vcpkg.exe" list |
+            Out-File "$evidence\DEPENDENCIES.txt" -Encoding utf8
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Dependency evidence generation failed"
+          }
+
+          cmake --version |
+            Out-File "$evidence\CMAKE_VERSION.txt" -Encoding utf8
+
+          Copy-Item "$env:TD_BUILD\CMakeCache.txt" `
+            "$evidence\CMakeCache.txt"
+
+          $files = @(
+            Get-ChildItem $native -File |
+              Sort-Object Name |
+              ForEach-Object {
+                [ordered]@{
+                  Name = $_.Name
+                  Size = $_.Length
+                  SHA256 = (Get-FileHash $_.FullName -Algorithm SHA256).Hash
+                }
+              }
+          )
+
+          $manifest = [ordered]@{
+            SchemaVersion = 1
+            Product = "NexaLink"
+            Stage = "E7.6-D"
+            Engine = "TDLib"
+            Version = $env:TD_VERSION
+            Repository = "tdlib/td"
+            CommitHash = $env:TD_COMMIT
+            SourceArchiveSHA256 = $env:TD_SOURCE_SHA256
+            Architecture = "Windows-x64"
+            Configuration = "Release"
+            VcpkgVersion = $env:VCPKG_VERSION
+            VcpkgCommit = $env:VCPKG_COMMIT
+            BuildRepository = $env:GITHUB_REPOSITORY
+            WorkflowCommit = $env:GITHUB_SHA
+            WorkflowRunId = $env:GITHUB_RUN_ID
+            WorkflowRunAttempt = $env:GITHUB_RUN_ATTEMPT
+            BuiltAtUtc = [DateTime]::UtcNow.ToString("o")
+            Files = $files
+            SourceArchiveHashVerified = $true
+            CompilationCompleted = $true
+            StableReleaseCertified = $false
+            IndependentFullSourceVerification = $false
+            NativeLoadVerified = $false
+            CompatibilityVerified = $false
+            DatabaseBackupVerified = $false
+            DatabaseRollbackVerified = $false
+            ProductionUpgradeAuthorized = $false
+            DatabaseAccessed = $false
+          }
+
+          $manifest |
+            ConvertTo-Json -Depth 10 |
+            Out-File "$package\ENGINE_PACKAGE.json" -Encoding utf8
+
+          "PACKAGE_PATH=$package" >> $env:GITHUB_ENV
+
+          Write-Host "[PASS] Candidate engine collected"
+          Write-Host "[PASS] SHA256 manifest generated"
+          Write-Host "Production upgrade: DENIED"
+
+      - name: Upload isolated candidate package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: NexaLink-TDLib-1.8.72-Windows-x64-Candidate
+          path: ${{ env.PACKAGE_PATH }}
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
