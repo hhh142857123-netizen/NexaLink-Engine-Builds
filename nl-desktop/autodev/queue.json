@@ -20,12 +20,13 @@
     },
     {
       "id": "T2-C",
-      "state": "ready",
+      "state": "offline_passed",
       "depends": [
         "T2-A",
         "T2-B"
       ],
-      "goal": "Standalone translation settings UI; integrate only with recovered controller"
+      "goal": "Standalone translation settings UI; integrate only with recovered controller",
+      "run": 52086254843
     },
     {
       "id": "T3",
