@@ -23,6 +23,9 @@ jobs:
       - name: Compile and test provider-neutral translation preferences
         shell: powershell
         run: ./nl-desktop/ci/Test-TranslationPreferences.ps1
+      - name: Compile and test asynchronous translation service contract
+        shell: powershell
+        run: ./nl-desktop/ci/Test-TranslationService.ps1
       - name: Record scope
         shell: powershell
         run: |
