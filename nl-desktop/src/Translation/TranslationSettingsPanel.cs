@@ -16,13 +16,13 @@ namespace NexaLink.Translation {
             var table = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2, Padding = new Padding(12) };
             table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-            incoming.Text = "Enable incoming"; outgoing.Text = "Enable outgoing";
+            incoming.Text = "启用接收翻译"; outgoing.Text = "启用发送翻译";
             incoming.AutoSize = outgoing.AutoSize = true;
-            Add(table,"Incoming",incoming); Add(table,"Source",ins); Add(table,"Target",intg);
-            Add(table,"Outgoing",outgoing); Add(table,"Source",outs); Add(table,"Target",outtg);
-            save.Text="Save"; inherit.Text="Use global"; inherit.AutoSize=true;
+            Add(table,"接收消息",incoming); Add(table,"源语言",ins); Add(table,"目标语言",intg);
+            Add(table,"发送消息",outgoing); Add(table,"源语言",outs); Add(table,"目标语言",outtg);
+            save.AutoSize=true; save.Text="保存"; inherit.Text="恢复全局设置"; inherit.AutoSize=true;
             Add(table,"",save); Add(table,"",inherit);
-            status.AutoSize=true; Add(table,"Status",status);
+            status.AutoSize=true; Add(table,"状态",status);
             Controls.Add(table);
             save.Click += delegate { Apply(false); };
             inherit.Click += delegate { Apply(true); };
@@ -41,7 +41,7 @@ namespace NexaLink.Translation {
             var p=preferences.Resolve(account);
             incoming.Checked=p.Incoming.Enabled; ins.Text=p.Incoming.Source; intg.Text=p.Incoming.Target;
             outgoing.Checked=p.Outgoing.Enabled; outs.Text=p.Outgoing.Source; outtg.Text=p.Outgoing.Target;
-            inherit.Enabled=account!=Guid.Empty; status.Text=account==Guid.Empty?"Global settings":"Account settings";
+            inherit.Enabled=account!=Guid.Empty; status.Text=account==Guid.Empty?"全局翻译设置":"账号翻译设置";
         }
         private void Apply(bool useGlobal) {
             try {
@@ -54,9 +54,9 @@ namespace NexaLink.Translation {
                         new DirectionPreferences(outgoing.Checked,outs.Text,outtg.Text));
                     if(account==Guid.Empty) next.SetGlobal(p); else next.SetOverride(account,p);
                 }
-                persist(next); preferences=next; RefreshFields(); status.Text="Saved";
-            } catch(ArgumentException) { status.Text="Invalid language settings"; }
-              catch(Exception) { status.Text="Save failed; previous settings retained"; }
+                persist(next); preferences=next; RefreshFields(); status.Text="已保存";
+            } catch(ArgumentException) { status.Text="语言设置无效"; }
+              catch(Exception) { status.Text="保存失败，保留原配置"; }
         }
     }
 }
