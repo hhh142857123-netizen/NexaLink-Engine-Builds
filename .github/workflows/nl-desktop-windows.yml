@@ -8,6 +8,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: nl-desktop-windows-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   smoke:
     runs-on: windows-2022
@@ -17,6 +20,12 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Record immutable checkpoint
+        shell: powershell
+        run: |
+          $head = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $head -ne $env:GITHUB_SHA) { throw 'Checkout checkpoint mismatch' }
+          "Commit: $head; Run: $env:GITHUB_RUN_ID; Attempt: $env:GITHUB_RUN_ATTEMPT" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
       - name: Verify Windows PowerShell 5.1 and framework build tooling
         shell: powershell
         run: ./nl-desktop/ci/Test-WindowsToolchain.ps1
