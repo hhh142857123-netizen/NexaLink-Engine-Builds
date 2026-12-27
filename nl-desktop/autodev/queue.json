@@ -1,0 +1,71 @@
+{
+  "schema": 1,
+  "branch": "nl-desktop-cloud",
+  "policy": {
+    "singleWriter": true,
+    "requireHeadLease": true,
+    "requireRealAcceptance": true,
+    "noPaidServices": true
+  },
+  "tasks": [
+    {
+      "id": "T2-A",
+      "state": "offline_passed",
+      "run": 52083899535
+    },
+    {
+      "id": "T2-B",
+      "state": "offline_passed",
+      "run": 52084418516
+    },
+    {
+      "id": "T2-C",
+      "state": "ready",
+      "depends": [
+        "T2-A",
+        "T2-B"
+      ],
+      "goal": "Standalone translation settings UI; integrate only with recovered controller"
+    },
+    {
+      "id": "T3",
+      "state": "blocked",
+      "depends": [
+        "T2-C"
+      ],
+      "blocker": "Complete authorized historical translation engine and current controller source required"
+    },
+    {
+      "id": "A1",
+      "state": "pending",
+      "depends": [
+        "T3"
+      ],
+      "goal": "Signal native acceptance"
+    },
+    {
+      "id": "A2",
+      "state": "pending",
+      "depends": [
+        "A1"
+      ],
+      "goal": "Telegram native acceptance"
+    },
+    {
+      "id": "A3",
+      "state": "pending",
+      "depends": [
+        "A2"
+      ],
+      "goal": "WhatsApp native acceptance"
+    },
+    {
+      "id": "PACKAGE",
+      "state": "pending",
+      "depends": [
+        "A3"
+      ],
+      "goal": "Windows installer and acceptance"
+    }
+  ]
+}
