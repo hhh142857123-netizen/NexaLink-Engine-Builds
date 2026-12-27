@@ -7,5 +7,10 @@ try {
     $dll = Join-Path $work 'NexaLink.Translation.Settings.dll'
     & $csc /nologo /target:library /langversion:5 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Xml.Linq.dll /reference:System.Xml.dll ("/out:" + $dll) (Join-Path $desktop 'src\Translation\TranslationPreferences.cs') (Join-Path $desktop 'src\Translation\TranslationSettingsPanel.cs')
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $dll)) { throw 'Settings panel compile failed' }
-    Write-Host 'PASS: standalone settings panel compilation only; interactive acceptance pending'
+    $exe = Join-Path $work 'PanelTests.exe'
+    & $csc /nologo /target:exe /platform:x64 /langversion:5 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll ("/reference:" + $dll) ("/out:" + $exe) (Join-Path $desktop 'tests\TranslationSettingsPanelTests.cs')
+    if ($LASTEXITCODE -ne 0) { throw 'Panel tests compilation failed' }
+    & $exe
+    if ($LASTEXITCODE -ne 0) { throw 'Panel behavior tests failed' }
+    Write-Host 'Interactive visual acceptance pending'
 } finally { Remove-Item -LiteralPath $work -Recurse -Force }
