@@ -35,6 +35,9 @@ jobs:
       - name: Compile and test asynchronous translation service contract
         shell: powershell
         run: ./nl-desktop/ci/Test-TranslationService.ps1
+      - name: Compile standalone translation settings panel
+        shell: powershell
+        run: ./nl-desktop/ci/Test-TranslationSettingsPanel.ps1
       - name: Validate AutoDev queue and select next stage
         shell: powershell
         run: |
