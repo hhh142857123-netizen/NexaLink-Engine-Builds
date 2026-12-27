@@ -20,6 +20,9 @@ jobs:
       - name: Verify Windows PowerShell 5.1 and framework build tooling
         shell: powershell
         run: ./nl-desktop/ci/Test-WindowsToolchain.ps1
+      - name: Compile and test provider-neutral translation preferences
+        shell: powershell
+        run: ./nl-desktop/ci/Test-TranslationPreferences.ps1
       - name: Record scope
         shell: powershell
         run: |
