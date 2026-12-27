@@ -38,6 +38,9 @@ jobs:
       - name: Compile standalone translation settings panel
         shell: powershell
         run: ./nl-desktop/ci/Test-TranslationSettingsPanel.ps1
+      - name: Test targeted historical source recovery preflight
+        shell: powershell
+        run: ./nl-desktop/ci/Test-HistoricalSourceRecovery.ps1
       - name: Validate AutoDev queue and select next stage
         shell: powershell
         run: |
